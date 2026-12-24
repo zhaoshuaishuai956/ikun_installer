@@ -9,7 +9,7 @@ namespace ikun_installer;
 /// </summary>
 public static class AppConfig
 {
-    public const string RegistryKeyPath = @"Software\ikun_tools";
+    public static string RegistryKeyPath => HostTarget.Key;
 
     /// <summary>按 注册表 > 环境变量 > 默认值 取字符串配置。</summary>
     public static string GetString(string valueName, string fallback)
@@ -21,12 +21,12 @@ public static class AppConfig
                 return s.Trim();
         }
         catch { /* 注册表不可用则回退 */ }
-        var env = Environment.GetEnvironmentVariable("IKUN_" + valueName.ToUpperInvariant());
+        var env = Environment.GetEnvironmentVariable(HostTarget.Prefix + valueName.ToUpperInvariant());
         return string.IsNullOrWhiteSpace(env) ? fallback : env.Trim();
     }
 
     /// <summary>安装目录 (默认 D:\Program Files\ikun tools; 注册表 install_dir / IKUN_INSTALL_DIR 可覆盖)。</summary>
-    public static string InstallDir => GetString("install_dir", @"D:\Program Files\ikun tools");
+    public static string InstallDir => GetString("install_dir", HostTarget.DefaultDir);
 
     /// <summary>
     /// 安装目录合法性 (红队批2 P1-2): 必须是绝对路径、不含路径穿越与引号,
@@ -45,8 +45,8 @@ public static class AppConfig
     /// <summary>latest release API (默认 GitHub 公共仓库地址; 可覆盖)。</summary>
     /// <remarks>[2026-09-22] 从GitHub (github.com, 已停用) 迁移至 GitHub。</remarks>
     public static string LatestReleaseApi => GetString("release_api",
-        "https://api.github.com/repos/zhaoshuaishuai956/ikun_installer/releases/tags/latest");
+        "https://api.github.com/repos/zhaoshuaishuai956/ikun_installer/releases/tags/" + HostTarget.Tag);
 
     /// <summary>默认更新代理 (可覆盖; 空=直连)。</summary>
-    public static string DefaultProxy => GetString("default_proxy", "192.168.1.5:6666");
+    public static string DefaultProxy => GetString("default_proxy", "");
 }

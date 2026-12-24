@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <DefaultItemExcludes>$(DefaultItemExcludes);out/**</DefaultItemExcludes>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
@@ -11,8 +12,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>ikun_installer</AssemblyName>
     <!-- 测试增量更新基线：高于现有 2.1.0.* 安装器，便于验证版本检测与资源更新 -->
-    <Version>2.1.1</Version>
+    <Version>2.2.0</Version>
     <!-- 自包含发布 + 只保留中文语言资源 -->
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
@@ -29,8 +31,8 @@
        .gitkeep 不嵌入 (红队批2 P2-6: 防安装时释放垃圾空文件) -->
   <ItemGroup>
     <EmbeddedResource Include="DeployResources\startup\**\*" />
-    <EmbeddedResource Include="DeployResources\application\**\*" Exclude="DeployResources\application\.gitkeep" />
-    <EmbeddedResource Include="nxplugin\ikun_updater.dll" />
+    <EmbeddedResource Include="out/payload/1847/*" LogicalName="ikun_installer.Host1847.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="out/payload/2612/*" LogicalName="ikun_installer.Host2612.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -38,4 +40,7 @@
     <Compile Remove="services\**\*.cs" />
   </ItemGroup>
 
+  <Target Name="ValidateHost" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('out/payload/1847/ikun_updater.dll') or !Exists('out/payload/2612/ikun_updater.dll')" Text="Run build-host.ps1 to prepare both host payloads." />
+  </Target>
 </Project>

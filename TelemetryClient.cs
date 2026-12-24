@@ -11,7 +11,7 @@ namespace ikun_installer;
 /// <summary>后台遥测客户端。没有受管注册码时完全停用，不影响安装、更新或插件运行。</summary>
 internal static class TelemetryClient
 {
-    private const string RegistryPath = UpdateManager.RegistryKeyPath;
+    private static string RegistryPath => UpdateManager.RegistryKeyPath;
     private const string InstallIdValue = "telemetry_install_id";
     private const string TokenValue = "telemetry_device_token";
     private const string EnrollmentValue = "telemetry_enrollment_code";
@@ -58,7 +58,7 @@ internal static class TelemetryClient
             {
                 event_id = Guid.NewGuid(), install_id = installId, event_type = eventType,
                 trigger_source = trigger, installer_version = Versioning.GetLocalVersion().ToString(),
-                remote_version = remoteVersion?.ToString(), nx_version = "1847",
+                remote_version = remoteVersion?.ToString(), nx_version = HostTarget.Major.ToString(),
                 os_version = Environment.OSVersion.VersionString, result, occurred_at = DateTimeOffset.UtcNow
             }, options: JsonOptions);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
@@ -83,7 +83,7 @@ internal static class TelemetryClient
             computer_name = Environment.MachineName,
             windows_user = Environment.UserName,
             mac_addresses = macs, os_version = Environment.OSVersion.VersionString,
-            nx_version = "1847", installer_version = Versioning.GetLocalVersion().ToString(),
+            nx_version = HostTarget.Major.ToString(), installer_version = Versioning.GetLocalVersion().ToString(),
             occurred_at = DateTimeOffset.UtcNow
         }, options: JsonOptions);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

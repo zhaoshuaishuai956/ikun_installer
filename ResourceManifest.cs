@@ -11,7 +11,8 @@ public sealed record ResourceManifest(
     string ReleaseVersion,
     IReadOnlyList<ResourceEntry> Resources,
     string? InstallerVersion = null,
-    string? UpdateKind = null)
+    string? UpdateKind = null,
+    int? HostVersion = null)
 {
     public static ResourceManifest? Parse(ReadOnlySpan<byte> json)
     {

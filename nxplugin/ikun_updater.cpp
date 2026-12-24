@@ -27,8 +27,17 @@ using namespace NXOpen;
 // M6 (规范 §11.4): 安装器路径不再硬编码 — 安装器安装时把目录写入注册表 install_dir,
 // 本 dll 优先读注册表/环境变量 IKUN_INSTALL_DIR, 回退到默认值。
 // 注意: 本文件改动需在开发机用 nxplugin/build.ps1 重编 ikun_updater.dll (NX SDK)。
-static const char* IKUN_EXE_DEFAULT = "D:\\Program Files\\ikun tools\\ikun_installer.exe";
+#ifdef IKUN_DC2612
+static const char* IKUN_EXE_DEFAULT = "C:\\Program Files\\ikun tools DC2612";
+static const char* REG_KEY = "Software\\ikun_tools_DC2612";
+#define IKUN_DIR_ENV "IKUN_DC2612_INSTALL_DIR"
+#define IKUN_MUTEX "ikun_update_check_DC2612"
+#else
+#define IKUN_DIR_ENV "IKUN_INSTALL_DIR"
+#define IKUN_MUTEX "ikun_update_check"
+static const char* IKUN_EXE_DEFAULT = "D:\\Program Files\\ikun tools";
 static const char* REG_KEY  = "Software\\ikun_tools";
+#endif
 static const char* REG_VAL_PROXY = "proxy";
 static const char* REG_VAL_INSTALL_DIR = "install_dir";
 
@@ -58,7 +67,7 @@ static std::string GetInstallerExePath()
     std::string dir = ReadRegString(REG_VAL_INSTALL_DIR);
     if (dir.empty())
     {
-        const char* env = getenv("IKUN_INSTALL_DIR");
+        const char* env = getenv(IKUN_DIR_ENV);
         if (env != nullptr && *env != '\0') dir = env;
     }
     if (dir.empty()) dir = IKUN_EXE_DEFAULT;
@@ -114,6 +123,11 @@ static std::string ReadProxyConfig()
 static void LaunchUpdateCheck()
 {
     std::string cmd = std::string("\"") + GetInstallerExePath() + "\" --check-update";
+#ifdef IKUN_DC2612
+    cmd += " --host 2612";
+#else
+    cmd += " --host 1847";
+#endif
     std::string proxy = ReadProxyConfig();
     if (!proxy.empty())
         cmd += " --proxy " + proxy;
@@ -136,7 +150,7 @@ static void LaunchUpdateCheck()
 // WAIT_ABANDONED(持互斥的会话崩溃)也视为已获取并释放, 防检查永久静默失效
 static bool LaunchUpdateCheckOnce()
 {
-    HANDLE mtx = CreateMutexA(nullptr, FALSE, "ikun_update_check");
+    HANDLE mtx = CreateMutexA(nullptr, FALSE, IKUN_MUTEX);
     DWORD wait = mtx ? WaitForSingleObject(mtx, 0) : WAIT_FAILED;
     bool acquired = (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED);
     if (acquired)

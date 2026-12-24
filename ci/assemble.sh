@@ -91,6 +91,10 @@ while IFS='|' read -r repo ref; do
   GIT_LFS_SKIP_SMUDGE=1 git clone --quiet --depth 100 --branch "$ref" \
     "https://${GIT_HOST}/${OWNER}/${repo}.git" "$dest"
 
+  # The root DLL stays compatible with the NX1847 deployment layout.
+  (cd "$dest" && sha256sum --strict -c native.sha256)
+  mkdir -p out/payload/2612
+  cp "$dest/dc2612/$repo.dll" "out/payload/2612/$repo.dll"
   current_sha=$(git -C "$dest" rev-parse HEAD)
   old_sha=$(jq -r --arg repo "$repo" '.plugins[$repo].sha // empty' "$PREVIOUS_REVISIONS")
   # 通常 100 层浅历史足够；长时间未发布或分支重写时再按需补全，兼顾速度与正确性。

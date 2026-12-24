@@ -29,7 +29,7 @@ public partial class Form1 : Form
     // === 部署资源根命名空间 ===
     private const string ResourceRoot = "ikun_installer.DeployResources";
     private static string IkToolDir => AppConfig.InstallDir;   // M6: 注册表/环境变量可覆盖 (规范 §11.4)
-    private const string UserRegistryPath = @"Software\ikun_tools";
+    private static string UserRegistryPath => HostTarget.Key;
     private const string PendingNxPathValue = "pending_nx_install_root";
     private readonly string? _proxyArg;
 
@@ -55,7 +55,7 @@ public partial class Form1 : Form
     private void InitializeComponent()
     {
         // 规范 §6.1: UI 版本字符串必须由程序集版本派生, 禁止手写 (迁移项 M3)
-        this.Text = $"爱坤工具箱 NX 安装器 v{Versioning.GetLocalVersion()}";
+        this.Text = $"爱坤工具箱 {HostTarget.Label} 安装器 v{Versioning.GetLocalVersion()}";
         this.Size = new Size(600, 560);
         this.StartPosition = FormStartPosition.CenterScreen;
         this.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -67,7 +67,7 @@ public partial class Form1 : Form
         // 标题
         lblTitle = new Label
         {
-            Text = "爱坤工具箱 NX 1847 安装器",
+            Text = $"爱坤工具箱 {HostTarget.Label} 安装器",
             Font = new Font("Microsoft YaHei", 14, FontStyle.Bold),
             ForeColor = Color.FromArgb(255, 160, 0),
             AutoSize = true,
@@ -78,7 +78,7 @@ public partial class Form1 : Form
         // NX 路径
         lblNxPath = new Label
         {
-            Text = "NX 1847 安装路径:",
+            Text = $"{HostTarget.Label} 安装路径:",
             Font = new Font("Microsoft YaHei", 9),
             AutoSize = true,
             Location = new Point(20, y)
@@ -90,7 +90,7 @@ public partial class Form1 : Form
             Font = new Font("Consolas", 9),
             Location = new Point(20, y),
             Size = new Size(460, 24),
-            Text = @"C:\Program Files\Siemens\NX 1847"
+            Text = ""
         };
         btnBrowse = new Button
         {
@@ -185,7 +185,7 @@ public partial class Form1 : Form
     {
         using var dlg = new FolderBrowserDialog
         {
-            Description = "选择 NX 1847 安装根目录 (包含 UGII 子目录的文件夹)",
+            Description = $"选择 {HostTarget.Label} 安装根目录 (包含 UGII 子目录的文件夹)",
             SelectedPath = Directory.Exists(txtNxPath.Text) ? txtNxPath.Text : ""
         };
         if (dlg.ShowDialog() == DialogResult.OK)
@@ -196,63 +196,11 @@ public partial class Form1 : Form
 
     private void AutoDetectNx()
     {
-        // 1. 注册表检测
-        string[] regPaths = {
-            @"SOFTWARE\Siemens\NX\1847",
-            @"SOFTWARE\WOW6432Node\Siemens\NX\1847"
-        };
-        foreach (var regPath in regPaths)
-        {
-            try
-            {
-                using var key = Registry.LocalMachine.OpenSubKey(regPath);
-                if (key != null)
-                {
-                    var dir = key.GetValue("INSTALLDIR") as string;
-                    if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-                    {
-                        txtNxPath.Text = dir!.TrimEnd('\\');
-                        Log($"注册表检测: {txtNxPath.Text}", Color.Green);
-                        return;
-                    }
-                }
-            }
-            catch { }
-        }
-
-        // 2. 环境变量
-        var ugii = Environment.GetEnvironmentVariable("UGII_ROOT_DIR");
-        if (!string.IsNullOrEmpty(ugii) && Directory.Exists(ugii))
-        {
-            txtNxPath.Text = Directory.GetParent(ugii)!.FullName;
-            Log($"UGII_ROOT_DIR 检测: {txtNxPath.Text}", Color.Green);
-            return;
-        }
-
-        // 3. 多盘符遍历标准安装路径
-        string[] nxDirs = {
-            @"Program Files\Siemens\NX 1847",
-            @"Program Files\Siemens\NX1847",
-            @"Siemens\NX 1847",
-            @"Siemens\NX1847"
-        };
-        string[] drives = { "C", "D", "E" };
-        foreach (var drive in drives)
-        {
-            foreach (var nxDir in nxDirs)
-            {
-                var candidate = $@"{drive}:\{nxDir}";
-                var ugiiPath = Path.Combine(candidate, "UGII");
-                if (Directory.Exists(ugiiPath))
-                {
-                    txtNxPath.Text = candidate;
-                    Log($"多盘符遍历检测: {candidate}", Color.Green);
-                    return;
-                }
-            }
-        }
-
-        Log("未自动检测到 NX 1847, 请手动浏览指定路径", Color.DarkOrange);
+        txtNxPath.Text = HostTarget.Candidates().FirstOrDefault(HostTarget.Matches) ?? "";
+        if (txtNxPath.Text.Length > 0)
+            Log($"已检测到 {HostTarget.Label}，路径为 {txtNxPath.Text}", Color.Green);
+        else
+            Log($"未检测到 {HostTarget.Label}，请手动选择安装目录。", Color.DarkOrange);
     }
 
     private async void BtnCheckUpdate_Click(object? sender, EventArgs e)
@@ -397,7 +345,7 @@ public partial class Form1 : Form
             {
                 key?.SetValue(PendingNxPathValue, txtNxPath.Text.Trim(), RegistryValueKind.String);
             }
-            Process.Start(new ProcessStartInfo(self, "--install")
+            Process.Start(new ProcessStartInfo(self, "--install " + HostTarget.Arguments)
             {
                 UseShellExecute = true,
                 Verb = "runas"
@@ -447,9 +395,14 @@ public partial class Form1 : Form
         UpdateManager.SaveProxy(proxyInput);
 
         // M6/红队批2 P1-2: 安装目录必须合法 (绝对路径/无穿越/无引号), 防提权写入任意目录
+        if (!HostTarget.Matches(txtNxPath.Text.Trim()))
+        {
+            MessageBox.Show($"请选择 {HostTarget.Label} 根目录。安装器会检查 NXBIN 下 ugraf.exe 的实际版本和 UGII 菜单目录。", "宿主版本不匹配");
+            return;
+        }
         if (!AppConfig.IsSafeInstallDir(IkToolDir))
         {
-            MessageBox.Show($"安装目录不合法: {IkToolDir}\n请通过注册表 install_dir 或环境变量 IKUN_INSTALL_DIR 设置正确的绝对路径。",
+            MessageBox.Show($"安装目录不合法: {IkToolDir}\n请通过注册表 install_dir 或环境变量 {HostTarget.Prefix}INSTALL_DIR 设置正确的绝对路径。",
                 "安装目录错误", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -496,7 +449,7 @@ public partial class Form1 : Form
             Log("[1/5] 验证 NX 目录...", Color.Black);
             if (!Directory.Exists(nxUgii))
             {
-                throw new Exception($"NX UGII 目录不存在: {nxUgii}\n请确认 NX 1847 安装路径正确");
+                throw new Exception($"NX UGII 目录不存在: {nxUgii}\n请确认 {HostTarget.Label} 安装路径正确");
             }
             Log($"  NX 路径验证通过: {nxUgii}", Color.Green);
             progressBar.Value = (int)(1.0 / totalSteps * 100);
@@ -521,36 +474,23 @@ public partial class Form1 : Form
 
             // 步骤4: 激活前先验证完整性，再收紧 ACL。不能先把目录改成只读后再写文件。
             Log("\n[4/5] 验证部署并收紧权限...", Color.Black);
-            var filesToCheck = new Dictionary<string, bool> {
-                { Path.Combine(startupDir, "custom.men"), true },
-                { Path.Combine(startupDir, "custom.tbr"), false },
-                { Path.Combine(startupDir, "ikun_tools.bmp"), false },
-                { Path.Combine(startupDir, "ikun_ejector_layout.bmp"), false },
-                { Path.Combine(startupDir, "ikun_pmi_hole_dim.bmp"), false },
-                { Path.Combine(appDir, "ejector_layout.dll"), true },
-                { Path.Combine(appDir, "ejector_layout.dlx"), false },
-                { Path.Combine(appDir, "pmi_hole_dim.dll"), true },
-                { Path.Combine(appDir, "pmi_hole_dim.dlx"), false },
-                { Path.Combine(appDir, "ikun_updater.dll"), true },  // NX 检查更新插件
-            };
-            var missing = new List<string>();
-            foreach (var kv in filesToCheck)
+            var required = new List<string> { Path.Combine(startupDir, "custom.men"),
+                Path.Combine(startupDir, "custom.tbr"), Path.Combine(startupDir, "ikun.rtb"),
+                Path.Combine(appDir, "slfont.dat"), Path.Combine(appDir, "type_layout_guide.bmp"),
+                Path.Combine(appDir, "dxfdwg_export.def"), Path.Combine(appDir, "type_layout_dxfdwg_export.def") };
+            foreach (var line in File.ReadLines(required[0]))
             {
-                if (File.Exists(kv.Key))
-                    Log($"  ✓ {Path.GetFileName(kv.Key)}", Color.Green);
-                else
-                {
-                    missing.Add(kv.Key);
-                    if (kv.Value) // 核心文件
-                        Log($"  ✗ {Path.GetFileName(kv.Key)} [核心文件缺失!]", Color.Red);
-                    else
-                        Log($"  - {Path.GetFileName(kv.Key)} [未生成]", Color.DarkOrange);
-                }
+                var fields = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (fields.Length != 2) continue;
+                if (fields[0] == "BITMAP") required.Add(Path.Combine(startupDir, fields[1]));
+                if (fields[0] != "ACTIONS") continue;
+                var dll = Path.Combine(appDir, fields[1]);
+                required.Add(dll);
+                if (fields[1] != "ikun_updater.dll") required.Add(Path.ChangeExtension(dll, ".dlx"));
             }
-            if (missing.Any(f => filesToCheck[f]))
-                throw new Exception($"核心文件缺失!\n\n{string.Join("\n", missing.Where(f => filesToCheck[f]))}");
+            var missing = required.Where(f => !File.Exists(f) || new FileInfo(f).Length == 0).ToList();
             if (missing.Count > 0)
-                Log($"\n  警告: {missing.Count} 个非核心文件未生成, 功能可能受影响", Color.DarkOrange);
+                throw new IOException("部署文件缺失或为空\n" + string.Join("\n", missing));
 
             if (HardenDirAcl(deploymentRoot))
                 Log("  部署槽权限: Administrators/SYSTEM 可写，Users 只读", Color.Green);
@@ -656,16 +596,9 @@ public partial class Form1 : Form
                 relPath = fullName.Substring((ResourceRoot + ".startup.").Length);
                 subDir = startupDir;
             }
-            else if (fullName.StartsWith(ResourceRoot + ".application."))
+            else if (fullName.StartsWith(HostTarget.Payload))
             {
-                relPath = fullName.Substring((ResourceRoot + ".application.").Length);
-                subDir = appDir;
-            }
-            else if (fullName.StartsWith("ikun_installer.nxplugin."))
-            {
-                // NX 更新插件(ikun_updater.dll)释放到 application, 供菜单 ACTIONS 调用
-                // 注意: EmbeddedResource 默认逻辑名 = RootNamespace + 相对路径点号化 (非 ResourceRoot 前缀)
-                relPath = fullName.Substring("ikun_installer.nxplugin.".Length);
+                relPath = fullName.Substring((HostTarget.Payload).Length);
                 subDir = appDir;
             }
             else
@@ -713,7 +646,8 @@ public partial class Form1 : Form
             ? File.ReadAllLines(datFile, Encoding.UTF8)
             : Array.Empty<string>();
         var updated = DeploymentLayout.BuildCustomDirs(lines, IkToolDir, activeRoot);
-        DeploymentLayout.WriteCustomDirsAtomic(datFile, updated);
+        var warning = DeploymentLayout.WriteCustomDirsAtomic(datFile, updated);
+        if (warning != null) Log(warning, Color.DarkOrange);
         Log($"  已注册: {activeRoot}", Color.Green);
     }
 

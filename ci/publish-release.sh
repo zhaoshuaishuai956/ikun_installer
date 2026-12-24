@@ -33,7 +33,9 @@ AUTH="Authorization: Bearer ${PAT}"
 [ -f "$MANIFEST" ] || { echo "错误: 找不到资源清单 $MANIFEST"; exit 1; }
 [ -d "$RESOURCE_DIR" ] || { echo "错误: 找不到资源目录 $RESOURCE_DIR"; exit 1; }
 
-title="爱坤工具箱 v${VERSION}"
+label=NX1847
+[[ "$HOST_VERSION" == 2612 ]] && label=DC2612
+title="爱坤工具箱 v${VERSION} (${label})"
 
 # 读取子项目更新说明 (assemble.sh 生成); 缺失/为空时回退提示语
 CHANGES_FILE="$(dirname "$0")/_plugin_changes.md"
@@ -67,7 +69,9 @@ INSTALLER_CHANGES=$(collect_current_changelog "$(pwd)" 2>/dev/null || true)
 SHA256=$(sha256sum "$EXE" | cut -d' ' -f1)
 
 body="$(cat <<EOF
-爱坤工具箱 NX 安装器 v${VERSION}
+爱坤工具箱统一安装器 v${VERSION}（DC2612 / NX1847）
+
+本页的增量资源仅供 ${label} 使用。两个通道提供相同的单文件安装器。
 
 - 自动构建于 ${BUILD_TIME}
 - 包含 ${PLUGIN_COUNT} 个插件, 从各子项目最新提交打包
@@ -89,44 +93,6 @@ ${REVISION_MARKER}
 EOF
 )"
 
-# 让 latest 标签跟到最新提交: 删旧 release + 旧标签, 再在当前提交处重建 release
-SHA="$(git rev-parse HEAD 2>/dev/null || true)"
-old=$(curl -sS -H "$AUTH" "${API}/releases/tags/${TAG}" | jq -r '.id // empty')
-if [ -n "$old" ]; then
-  echo "删除旧 release id=${old} (标签将重指向 ${SHA:0:8})"
-  curl -sS -X DELETE -H "$AUTH" "${API}/releases/${old}" >/dev/null
-fi
-# 删可能残留的旧标签(删 release 未必删除 git tag; 不先删则新建 release 会沿用旧 tag 的提交)
-curl -sS -o /dev/null -X DELETE -H "$AUTH" "${API}/git/refs/tags/${TAG}" || true
-echo "创建 release ${TAG} @ ${SHA:0:8} (${title})"
-rid=$(curl -sS -X POST -H "$AUTH" -H "Content-Type: application/json" \
-  -d "$(jq -n --arg t "$TAG" --arg c "$SHA" --arg n "$title" --arg b "$body" \
-        '{tag_name:$t, target_commitish:$c, name:$n, body:$b, draft:false, prerelease:false}')" \
-  "${API}/releases" | jq -r '.id // empty')
-
-[ -z "$rid" ] && { echo "错误: 无法创建 release"; exit 1; }
-
-echo "上传 ${NAME} ($(du -h "$EXE" | cut -f1))"
-url=$(curl -sS -X POST -H "$AUTH" \
-  -H "Content-Type: application/octet-stream" \
-  --data-binary "@${EXE}" \
-  "${UPLOAD_API}/releases/${rid}/assets?name=${NAME}" | jq -r '.browser_download_url // empty')
-[ -z "$url" ] && { echo "错误: 附件上传失败"; exit 1; }
-echo "完成: ${url}"
-
-upload_asset() {
-  local file="$1" name="$2"
-  echo "上传资源 ${name} ($(du -h "$file" | cut -f1))"
-  curl -sS -X POST -H "$AUTH" \
-    -H "Content-Type: application/octet-stream" \
-    --data-binary "@${file}" \
-    "${UPLOAD_API}/releases/${rid}/assets?name=${name}" | jq -e '.browser_download_url != null' >/dev/null
-}
-
-upload_asset "$MANIFEST" "ikun_resources.json"
-while IFS= read -r file; do
-  [ -f "$file" ] || continue
-  name="$(basename "$file")"
-  [ "$name" = "ikun_resources.json" ] && continue
-  upload_asset "$file" "$name"
-done < <(find "$RESOURCE_DIR" -maxdepth 1 -type f -printf '%p\n' | sort)
+# Upload the complete set before switching the rolling release.
+export IKUN_BODY="$body"
+python3 ci/publish-channel.py "$TAG" "$title" "$EXE" "$RESOURCE_DIR"

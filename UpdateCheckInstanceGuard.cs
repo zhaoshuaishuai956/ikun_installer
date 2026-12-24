@@ -7,6 +7,7 @@ internal sealed class UpdateCheckInstanceGuard : IDisposable
 {
     internal const string DefaultMutexName = "Local\\ikun_tools_update_check_process";
 
+
     private readonly Mutex _mutex;
     private bool _disposed;
 
