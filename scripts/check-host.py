@@ -10,11 +10,11 @@ def check(version):
     root=roots[version]
     os.environ.update(UGII_BASE_DIR=str(root),UGII_ROOT_DIR=str(root/"UGII"))
     label=root.name
-    exe=here.parent/"release"/("DC2612" if version=="2612" else "NX1847")/"ikun_installer.exe"
-    report=subprocess.check_output([exe,"--verify",*roots.values(),here]).decode().splitlines()
+    exe=here.parent/"release"/"ikun_installer.exe"
+    report=subprocess.check_output([exe,"--verify","--host",version,*roots.values(),here]).decode().splitlines()
     assert report[:4]==[version]+["match" if v==version else "reject" for v in roots]+["reject"],report[:4]
-    payload=max((here/"out"/version).glob("payload-*"),key=lambda p:p.stat().st_mtime_ns)
-    assert len(list(payload.glob("*.dll")))==9
+    payload=here/"out"/"payload"/version
+    assert len(report)==38 and len(list(payload.glob("*.dll")))==9
     assert len(list(payload.glob("*.dlx")))==8
     for file in [*payload.iterdir(),*(here/"DeployResources/startup").iterdir()]:
         assert hashlib.sha256(file.read_bytes()).hexdigest().upper()+" "+file.name in report,file

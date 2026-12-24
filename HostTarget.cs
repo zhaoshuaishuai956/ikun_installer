@@ -5,21 +5,33 @@ namespace ikun_installer;
 
 internal static class HostTarget
 {
-#if IKUN_DC2612
-    internal const int Major = 2612;
-    internal const string Label = "DC 2612";
-    internal const string Key = @"Software\ikun_tools_DC2612";
-    internal const string Prefix = "IKUN_DC2612_";
-    internal const string Tag = "latest-dc2612";
-    internal static string DefaultDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ikun tools DC2612");
-#else
-    internal const int Major = 1847;
-    internal const string Label = "NX 1847";
-    internal const string Key = @"Software\ikun_tools";
-    internal const string Prefix = "IKUN_";
-    internal const string Tag = "latest";
-    internal static string DefaultDir => @"D:\Program Files\ikun tools";
-#endif
+    internal static int Major { get; private set; } = 1847;
+    internal static bool IsDc => Major == 2612;
+    internal static string Label => IsDc ? "DC 2612" : "NX 1847";
+    internal static string Key => IsDc ? @"Software\ikun_tools_DC2612" : @"Software\ikun_tools";
+    internal static string Prefix => IsDc ? "IKUN_DC2612_" : "IKUN_";
+    internal static string Tag => IsDc ? "latest-dc2612" : "latest";
+    internal static string Arguments => $"--host {Major}";
+    internal static string Payload => $"ikun_installer.Host{Major}.";
+    internal static string DefaultDir => IsDc
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ikun tools DC2612")
+        : @"D:\Program Files\ikun tools";
+
+    internal static void Select(int major)
+    {
+        if (major is not (1847 or 2612)) throw new ArgumentOutOfRangeException(nameof(major));
+        Major = major;
+    }
+
+    // Pre-unification DLLs invoke the installed EXE without a host argument.
+    internal static int LegacyCaller()
+    {
+        Select(2612);
+        var dc = Path.GetFullPath(AppConfig.InstallDir);
+        return string.Equals(Path.TrimEndingDirectorySeparator(dc),
+            Path.GetDirectoryName(Environment.ProcessPath), StringComparison.OrdinalIgnoreCase) ? 2612 : 1847;
+    }
+
 
     internal static bool Matches(string? root)
     {

@@ -2,6 +2,9 @@ name: pack-installer
 # 打包爱坤工具箱安装器: 收集各子项目资源 -> 交叉编译 win-x64 单文件 exe -> 更新 Release
 #   - ci/assemble.sh + ci/publish-release.sh 已适配 GitHub API (含 uploads.github.com 附件上传)
 # 触发: 子项目 push 后经 dispatch(workflow_dispatch), 或本仓库关键文件变更(push)
+concurrency:
+  group: unified-installer-release
+  cancel-in-progress: false
 permissions:
   contents: read
 on:
@@ -10,6 +13,9 @@ on:
     branches: [master]
     paths:
       - ikun_installer.csproj
+      - HostTarget.cs
+      - HostPicker.cs
+      - UpdateCheckInstanceGuard.cs
       - Form1.cs
       - TelemetryClient.cs
       - Program.cs
@@ -122,20 +128,32 @@ jobs:
       - name: 闸门 G5/G7 一致性 (规范 §7.3)
         run: python3 ci/check_consistency.py
 
-      - name: 交叉编译单文件 exe (win-x64)
+      - name: 校验双版本插件并生成统一安装器
         run: |
-          set -e
-          dotnet publish ikun_installer.csproj -c Release \
-            -p:EnableWindowsTargeting=true -p:Version="${VERSION}" -o out
-          ls -la out/ikun_installer.exe
+          set -euo pipefail
+          mkdir -p out/payload/1847
+          cp DeployResources/application/* out/payload/1847/
+          cp nxplugin/ikun_updater.dll out/payload/1847/
+          cp nxplugin/dc2612/ikun_updater.dll out/payload/2612/
+          find DeployResources/application -type f ! -name '*.dll' ! -name '.gitkeep' -exec cp {} out/payload/2612/ \;
+          python3 ci/check-hosts.py
+          dotnet publish ikun_installer.csproj -c Release -p:Version="${VERSION}" -o out/unified
+          for host in 1847 2612; do
+            mkdir -p out/stage/$host
+            cp -r DeployResources/startup out/stage/$host/
+            cp -r out/payload/$host out/stage/$host/application
+            HOST_VERSION="$host" bash ci/make-resource-manifest.sh out/stage/$host out/resources/$host "$VERSION" "$INSTALLER_VERSION" "$UPDATE_KIND"
+          done
 
-      - name: 生成插件资源增量包
-        run: bash ci/make-resource-manifest.sh DeployResources out/resources "${VERSION}" "${INSTALLER_VERSION}" "${UPDATE_KIND}"
-
-      - name: 更新 Release (安装器 exe + 插件资源)
+      - name: 发布两条独立更新通道
+        if: github.ref == 'refs/heads/master'
         run: |
-          set -e
-          export BUILD_TIME="$(date '+%Y-%m-%d %H:%M') UTC"
-          export VERSION="${VERSION}"
+          set -euo pipefail
+          export BUILD_TIME="$(date -u '+%Y-%m-%d %H:%M') UTC"
           export PLUGIN_COUNT="$(jq '.plugins | length' plugins.json)"
-          bash ci/publish-release.sh out/ikun_installer.exe out/resources/ikun_resources.json out/resources
+          for host in 2612 1847; do
+            export RELEASE_TAG=latest
+            if [[ "$host" == 2612 ]]; then export RELEASE_TAG=latest-dc2612; fi
+            export HOST_VERSION="$host"
+            bash ci/publish-release.sh out/unified/ikun_installer.exe "out/resources/$host/ikun_resources.json" "out/resources/$host"
+          done

@@ -1,16 +1,18 @@
 param(
-    [ValidateSet('2612','1847')][string]$Version='2612',
+    [string]$DcRoot,
     [string]$Sources="$PSScriptRoot\..\plugins",
-    [string]$Root,
+    [string]$NxRoot,
     [switch]$ReuseNative
 )
 $ErrorActionPreference='Stop'
+foreach ($Version in '2612','1847') {
+$Root=if($Version -eq '2612'){$DcRoot}else{$NxRoot}
 if (!$ReuseNative) {
     & "$PSScriptRoot\build-native.ps1" -Version $Version -Sources $Sources -Root $Root
 }
-$label=if ($Version -eq '2612') {'DC2612'} else {'NX1847'}
+
 $out="$PSScriptRoot\out\$Version"
-$payload=New-Item -ItemType Directory "$out\payload-$([guid]::NewGuid().ToString('N'))"
+$payload=New-Item -ItemType Directory -Force "$PSScriptRoot\out\payload\$Version"
 $projects=(Get-Content "$PSScriptRoot\plugins.json" -Raw|ConvertFrom-Json).plugins.repo
 foreach ($name in $projects + 'ikun_updater') {
     Copy-Item -LiteralPath "$out\obj\$name\$name.dll" -Destination $payload
@@ -28,17 +30,22 @@ foreach ($line in Get-Content "$startup\custom.men") {
         if (!(Test-Path "$dir\$($Matches[2])")) {throw "Missing $line"}
     }
 }
-$dest="$PSScriptRoot\..\release\$label"
-dotnet publish "$PSScriptRoot\ikun_installer.csproj" -c Release -o $dest "-p:HostVersion=$Version" "-p:NativePayload=$payload" -p:NuGetAudit=false -p:EnableCompressionInSingleFile=true
+if ((Get-ChildItem $payload -File).Count -ne 21) {throw "Unexpected payload $payload"}
+}
+$dest="$PSScriptRoot\..\release"
+dotnet publish "$PSScriptRoot\ikun_installer.csproj" -c Release -o $dest -p:NuGetAudit=false
 if ($LASTEXITCODE) {throw 'Publish failed'}
 $exe="$dest\ikun_installer.exe"
-$report="$out\verify.txt"
-$process=Start-Process -FilePath $exe -ArgumentList '--verify' -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $report
+foreach ($Version in '2612','1847') {
+$payload="$PSScriptRoot\out\payload\$Version"
+$report="$PSScriptRoot\out\$Version\verify.txt"
+$process=Start-Process -FilePath $exe -ArgumentList "--verify --host $Version" -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $report
 if ($process.ExitCode) {throw "Verification failed $report"}
 $lines=Get-Content $report
 if ($lines[0] -ne $Version) {throw 'Wrong target'}
 foreach ($file in Get-ChildItem $payload,$startup -File) {
     $hash=(Get-FileHash $file.FullName).Hash
     if ("$hash $($file.Name)" -notin $lines) {throw "Resource mismatch $file"}
+}
 }
 Get-FileHash $exe

@@ -74,7 +74,7 @@ for base, _, files in os.walk(root):
 if not items:
     raise SystemExit('没有可发布的插件资源')
 with open(target, 'w', encoding='utf-8') as f:
-    json.dump({'schema': 1, 'release_version': version,
+    json.dump({'schema': 1, 'host_version': int(os.environ['HOST_VERSION']), 'release_version': version,
                'installer_version': installer_version,
                'update_kind': update_kind,
                'resources': items}, f, ensure_ascii=False, indent=2)

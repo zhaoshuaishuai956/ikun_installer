@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <HostVersion Condition="'$(HostVersion)' == ''">1847</HostVersion>
-    <DefineConstants Condition="'$(HostVersion)' == '2612'">$(DefineConstants);IKUN_DC2612</DefineConstants>
     <DefaultItemExcludes>$(DefaultItemExcludes);out/**</DefaultItemExcludes>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net9.0-windows</TargetFramework>
@@ -14,8 +12,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>ikun_installer</AssemblyName>
     <!-- 测试增量更新基线：高于现有 2.1.0.* 安装器，便于验证版本检测与资源更新 -->
-    <Version>2.1.2</Version>
+    <Version>2.2.0</Version>
     <!-- 自包含发布 + 只保留中文语言资源 -->
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
@@ -32,9 +31,8 @@
        .gitkeep 不嵌入 (红队批2 P2-6: 防安装时释放垃圾空文件) -->
   <ItemGroup>
     <EmbeddedResource Include="DeployResources\startup\**\*" />
-    <EmbeddedResource Condition="'$(NativePayload)' == ''" Include="DeployResources\application\**\*" Exclude="DeployResources\application\.gitkeep" />
-    <EmbeddedResource Condition="'$(NativePayload)' != ''" Include="$(NativePayload)\*" LogicalName="ikun_installer.DeployResources.application.%(Filename)%(Extension)" />
-    <EmbeddedResource Condition="'$(NativePayload)' == ''" Include="nxplugin\ikun_updater.dll" />
+    <EmbeddedResource Include="out/payload/1847/*" LogicalName="ikun_installer.Host1847.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="out/payload/2612/*" LogicalName="ikun_installer.Host2612.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -43,7 +41,6 @@
   </ItemGroup>
 
   <Target Name="ValidateHost" BeforeTargets="PrepareForBuild">
-    <Error Condition="'$(HostVersion)' != '1847' and '$(HostVersion)' != '2612'" Text="Unsupported HostVersion" />
-    <Error Condition="'$(HostVersion)' == '2612' and '$(NativePayload)' == ''" Text="Use build-host.ps1 to build DC2612 plugins." />
+    <Error Condition="!Exists('out/payload/1847/ikun_updater.dll') or !Exists('out/payload/2612/ikun_updater.dll')" Text="Run build-host.ps1 to prepare both host payloads." />
   </Target>
 </Project>

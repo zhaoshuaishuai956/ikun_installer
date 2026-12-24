@@ -123,6 +123,11 @@ static std::string ReadProxyConfig()
 static void LaunchUpdateCheck()
 {
     std::string cmd = std::string("\"") + GetInstallerExePath() + "\" --check-update";
+#ifdef IKUN_DC2612
+    cmd += " --host 2612";
+#else
+    cmd += " --host 1847";
+#endif
     std::string proxy = ReadProxyConfig();
     if (!proxy.empty())
         cmd += " --proxy " + proxy;

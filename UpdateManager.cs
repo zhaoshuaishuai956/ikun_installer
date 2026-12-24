@@ -22,7 +22,7 @@ namespace ikun_installer;
 public static class UpdateManager
 {
     // === 常量 ===
-    public const string RegistryKeyPath = HostTarget.Key;
+    public static string RegistryKeyPath => HostTarget.Key;
     public const string AssetName = "ikun_installer.exe";
 
     /// <summary>远端 release 信息</summary>
@@ -100,6 +100,7 @@ public static class UpdateManager
 
     private sealed class GitHubReleaseDto
     {
+        public string? TagName { get; set; }
         public string? Name { get; set; }
         public string? Body { get; set; }
         public List<GitHubAssetDto>? Assets { get; set; }
@@ -134,7 +135,7 @@ public static class UpdateManager
             var json = await resp.Content.ReadAsStringAsync(ct);
 
             var rel = JsonSerializer.Deserialize<GitHubReleaseDto>(json, JsonOpts);
-            if (rel?.Name == null) return null;
+            if (rel?.Name == null || rel.TagName != HostTarget.Tag) return null;
             var asset = rel.Assets?.FirstOrDefault(a =>
                 string.Equals(a.Name, AssetName, StringComparison.OrdinalIgnoreCase));
             if (asset == null || string.IsNullOrEmpty(asset.BrowserDownloadUrl)) return null;
@@ -153,7 +154,7 @@ public static class UpdateManager
                 if (manifestResponse.IsSuccessStatusCode && (manifestResponse.Content.Headers.ContentLength ?? 0) <= 10 * 1024 * 1024)
                 {
                     var parsed = ResourceManifest.Parse(await manifestResponse.Content.ReadAsByteArrayAsync(ct));
-                    if (parsed is not null && Version.TryParse(parsed.ReleaseVersion, out var manifestVersion) && manifestVersion == ver)
+                    if (parsed?.HostVersion == HostTarget.Major && Version.TryParse(parsed.ReleaseVersion, out var manifestVersion) && manifestVersion == ver)
                     {
                         var assetsByName = (rel.Assets ?? []).Where(a => !string.IsNullOrWhiteSpace(a.Name) &&
                             !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl)).ToDictionary(a => a.Name!, StringComparer.OrdinalIgnoreCase);
@@ -169,6 +170,7 @@ public static class UpdateManager
                     }
                 }
             }
+            if (manifest == null) return null;
             Version? installerVersion = null;
             if (manifest?.InstallerVersion is { } installerText && Version.TryParse(installerText, out var parsedInstallerVersion))
                 installerVersion = parsedInstallerVersion;
@@ -337,7 +339,7 @@ public static class UpdateManager
     public static async Task<ResourceUpdateResult> UpdateResourcesAsync(RemoteRelease remote, string? proxy,
         IProgress<double>? progress = null, CancellationToken ct = default)
     {
-        if (remote.Resources is null) return new(0, 0, false, "远端没有插件资源清单");
+        if (remote.Resources?.HostVersion != HostTarget.Major) return new(0, 0, false, "更新清单缺失或宿主版本不匹配");
         var root = ResolveActiveDeploymentRoot();
         if (root is null) return new(0, 0, false, "找不到已安装的插件部署目录");
         var resources = remote.Resources.Resources;
@@ -454,7 +456,7 @@ public static class UpdateManager
         {
             var self = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(self) || !File.Exists(self)) return false;
-            var args = "--check-update --elevated" + (string.IsNullOrWhiteSpace(proxy) ? "" : $" --proxy \"{proxy.Replace("\"", "") }\"");
+            var args = "--check-update --elevated " + HostTarget.Arguments + (string.IsNullOrWhiteSpace(proxy) ? "" : $" --proxy \"{proxy.Replace("\"", "") }\"");
             Process.Start(new ProcessStartInfo(self, args) { UseShellExecute = true, Verb = "runas" });
             return true;
         }
@@ -472,7 +474,7 @@ public static class UpdateManager
         {
             if (!VerifyDownloadedInstaller(exePath, expected, sha256)) return false;
             // Verb=runas 触发 UAC 提权: 安装器需写安装目录(见 AppConfig.InstallDir)
-            Process.Start(new ProcessStartInfo(exePath) { UseShellExecute = true, Verb = "runas" });
+            Process.Start(new ProcessStartInfo(exePath, HostTarget.Arguments) { UseShellExecute = true, Verb = "runas" });
             return true;
         }
         catch { return false; }

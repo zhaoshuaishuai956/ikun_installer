@@ -11,7 +11,7 @@ namespace ikun_installer;
 /// <summary>后台遥测客户端。没有受管注册码时完全停用，不影响安装、更新或插件运行。</summary>
 internal static class TelemetryClient
 {
-    private const string RegistryPath = UpdateManager.RegistryKeyPath;
+    private static string RegistryPath => UpdateManager.RegistryKeyPath;
     private const string InstallIdValue = "telemetry_install_id";
     private const string TokenValue = "telemetry_device_token";
     private const string EnrollmentValue = "telemetry_enrollment_code";

@@ -29,7 +29,7 @@ public partial class Form1 : Form
     // === 部署资源根命名空间 ===
     private const string ResourceRoot = "ikun_installer.DeployResources";
     private static string IkToolDir => AppConfig.InstallDir;   // M6: 注册表/环境变量可覆盖 (规范 §11.4)
-    private const string UserRegistryPath = HostTarget.Key;
+    private static string UserRegistryPath => HostTarget.Key;
     private const string PendingNxPathValue = "pending_nx_install_root";
     private readonly string? _proxyArg;
 
@@ -345,7 +345,7 @@ public partial class Form1 : Form
             {
                 key?.SetValue(PendingNxPathValue, txtNxPath.Text.Trim(), RegistryValueKind.String);
             }
-            Process.Start(new ProcessStartInfo(self, "--install")
+            Process.Start(new ProcessStartInfo(self, "--install " + HostTarget.Arguments)
             {
                 UseShellExecute = true,
                 Verb = "runas"
@@ -596,16 +596,9 @@ public partial class Form1 : Form
                 relPath = fullName.Substring((ResourceRoot + ".startup.").Length);
                 subDir = startupDir;
             }
-            else if (fullName.StartsWith(ResourceRoot + ".application."))
+            else if (fullName.StartsWith(HostTarget.Payload))
             {
-                relPath = fullName.Substring((ResourceRoot + ".application.").Length);
-                subDir = appDir;
-            }
-            else if (fullName.StartsWith("ikun_installer.nxplugin."))
-            {
-                // NX 更新插件(ikun_updater.dll)释放到 application, 供菜单 ACTIONS 调用
-                // 注意: EmbeddedResource 默认逻辑名 = RootNamespace + 相对路径点号化 (非 ResourceRoot 前缀)
-                relPath = fullName.Substring("ikun_installer.nxplugin.".Length);
+                relPath = fullName.Substring((HostTarget.Payload).Length);
                 subDir = appDir;
             }
             else

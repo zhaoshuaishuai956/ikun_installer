@@ -9,7 +9,7 @@ namespace ikun_installer;
 /// </summary>
 public static class AppConfig
 {
-    public const string RegistryKeyPath = HostTarget.Key;
+    public static string RegistryKeyPath => HostTarget.Key;
 
     /// <summary>按 注册表 > 环境变量 > 默认值 取字符串配置。</summary>
     public static string GetString(string valueName, string fallback)
@@ -48,5 +48,5 @@ public static class AppConfig
         "https://api.github.com/repos/zhaoshuaishuai956/ikun_installer/releases/tags/" + HostTarget.Tag);
 
     /// <summary>默认更新代理 (可覆盖; 空=直连)。</summary>
-    public static string DefaultProxy => GetString("default_proxy", "192.168.1.5:6666");
+    public static string DefaultProxy => GetString("default_proxy", "");
 }
