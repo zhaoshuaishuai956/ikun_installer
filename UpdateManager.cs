@@ -22,7 +22,7 @@ namespace ikun_installer;
 public static class UpdateManager
 {
     // === 常量 ===
-    public const string RegistryKeyPath = @"Software\ikun_tools";
+    public const string RegistryKeyPath = HostTarget.Key;
     public const string AssetName = "ikun_installer.exe";
 
     /// <summary>远端 release 信息</summary>
@@ -431,8 +431,11 @@ public static class UpdateManager
     private static string? ResolveActiveDeploymentRoot()
     {
         var configured = AppConfig.GetString("active_deploy_root", "");
-        if (Directory.Exists(configured)) return Path.GetFullPath(configured);
         var deployments = Path.Combine(AppConfig.InstallDir, "deployments");
+        if (Directory.Exists(configured) && (IsUnderRoot(deployments, configured) ||
+            Path.GetFullPath(configured).Equals(Path.GetFullPath(AppConfig.InstallDir), StringComparison.OrdinalIgnoreCase) ||
+            Path.GetFullPath(configured).Equals(Path.GetFullPath(DeploymentLayout.LegacyDeployDir), StringComparison.OrdinalIgnoreCase)))
+            return Path.GetFullPath(configured);
         return Directory.Exists(deployments)
             ? Directory.EnumerateDirectories(deployments).OrderByDescending(Directory.GetLastWriteTimeUtc).FirstOrDefault()
             : null;

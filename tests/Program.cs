@@ -145,6 +145,32 @@ try
 
     if (OperatingSystem.IsWindows())
     {
+        var fixture = Environment.GetEnvironmentVariable("IKUN_TEST_CUSTOM_DIRS");
+        if (!string.IsNullOrEmpty(fixture)) File.Copy(fixture, dat, true);
+        File.SetAttributes(dat, File.GetAttributes(dat) | FileAttributes.ReadOnly);
+        try
+        {
+            var original = File.ReadAllLines(dat);
+            var next = DeploymentLayout.BuildCustomDirs(original, tools, newRoot);
+            DeploymentLayout.WriteCustomDirsAtomic(dat, next);
+            Require(File.ReadAllLines(dat).SequenceEqual(next), "只读配置注册内容错误");
+            Require(new FileInfo(dat).IsReadOnly, "注册后丢失只读属性");
+            var before = File.ReadAllBytes(dat);
+            using (var held = File.Open(dat, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                bool blocked = false;
+                try { DeploymentLayout.WriteCustomDirsAtomic(dat, new[] { "should not replace" }); }
+                catch (IOException) { blocked = true; }
+                catch (UnauthorizedAccessException) { blocked = true; }
+                Require(blocked, "未能模拟配置被锁定");
+            }
+            Require(new FileInfo(dat).IsReadOnly && File.ReadAllBytes(dat).SequenceEqual(before),
+                "替换失败后应保留原配置与只读属性");
+            Require(!Directory.EnumerateFiles(Path.GetDirectoryName(dat)!, "*.tmp").Any(), "残留临时文件");
+            Console.WriteLine("read-only custom_dirs registration and locked-file recovery: PASS");
+        }
+        finally { File.SetAttributes(dat, FileAttributes.Normal); }
+
         // Windows 专属: 旧 dll 被 NX 以 FileShare.Read 占用时, 写入必须失败 (部署槽机制的前提)
         using (var nxLock = new FileStream(lockedDll, FileMode.Open, FileAccess.Read, FileShare.Read))
         {

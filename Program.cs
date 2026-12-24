@@ -10,13 +10,35 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--verify")
+        {
+            Console.WriteLine(HostTarget.Major);
+            foreach (var root in args.Skip(1))
+                Console.WriteLine(HostTarget.Matches(root) ? "match" : "reject");
+            var asm = typeof(Program).Assembly;
+            foreach (var name in asm.GetManifestResourceNames())
+            {
+                foreach (var prefix in new[] { "ikun_installer.DeployResources.application.", "ikun_installer.DeployResources.startup.", "ikun_installer.nxplugin." })
+                {
+                    if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                    using var stream = asm.GetManifestResourceStream(name)!;
+                    var hash = System.Security.Cryptography.SHA256.HashData(stream);
+                    Console.WriteLine($"{Convert.ToHexString(hash)} {name[prefix.Length..]}");
+                }
+            }
+            return;
+        }
         ApplicationConfiguration.Initialize();
         _ = TelemetryClient.InitializeAsync();
 
         // M6: 运行时可配置项注入 (规范 §11.4; 注册表>环境变量>默认值)
+#if IKUN_DC2612
+        DeploymentLayout.LegacyDeployDir = AppConfig.InstallDir;
+#else
         DeploymentLayout.LegacyDeployDir = AppConfig.GetString(
             "legacy_nx_deploy_dir", @"E:\NX二次开发\项目\nx_tools_deploy");
 
+#endif
         var proxyArg = ExtractProxyArg(args);
         if (args.Contains("--check-update"))
         {

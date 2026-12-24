@@ -126,7 +126,7 @@ public static class DeploymentLayout
         return result;
     }
 
-    public static void WriteCustomDirsAtomic(string datFile, IEnumerable<string> lines)
+    public static string? WriteCustomDirsAtomic(string datFile, IEnumerable<string> lines)
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(datFile))
             ?? throw new ArgumentException("custom_dirs.dat 路径无效。", nameof(datFile));
@@ -135,8 +135,47 @@ public static class DeploymentLayout
         try
         {
             File.WriteAllLines(temp, lines, new UTF8Encoding(false));
-            if (File.Exists(datFile)) File.Replace(temp, datFile, null);
-            else File.Move(temp, datFile);
+            if (!File.Exists(datFile))
+            {
+                File.Move(temp, datFile);
+                return null;
+            }
+
+            // Siemens ships custom_dirs.dat read-only. Preserve its ACL and restore
+            // the flag even when another process prevents the atomic replacement.
+            var attributes = File.GetAttributes(datFile);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException($"配置文件为重解析点，请检查实际路径 {datFile}");
+            bool readOnly = (attributes & FileAttributes.ReadOnly) != 0;
+            bool replaced = false;
+            string? warning = null;
+            if (readOnly) File.SetAttributes(datFile, attributes & ~FileAttributes.ReadOnly);
+            try
+            {
+                File.Replace(temp, datFile, null);
+                replaced = true;
+            }
+            finally
+            {
+                if (readOnly)
+                {
+                    try { File.SetAttributes(datFile, File.GetAttributes(datFile) | FileAttributes.ReadOnly); }
+                    catch (Exception ex) when (replaced && (ex is IOException or UnauthorizedAccessException))
+                    {
+                        // Registration succeeded. Do not remove the now-active deployment.
+                        warning = $"已注册，但未能恢复 {datFile} 的只读属性。{ex.Message}";
+                    }
+                }
+            }
+            return warning;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new UnauthorizedAccessException($"无法写入 {datFile}，请检查管理员权限及文件访问权限。{ex.Message}", ex);
+        }
+        catch (IOException ex)
+        {
+            throw new IOException($"无法更新 {datFile}。{ex.Message}", ex);
         }
         finally
         {
